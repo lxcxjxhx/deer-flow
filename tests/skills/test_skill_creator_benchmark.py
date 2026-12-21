@@ -461,6 +461,23 @@ def test_cli_without_run_results_fails_without_writing_files(
     assert not (tmp_path / "benchmark.md").exists()
 
 
+def test_cli_output_md_suffix_fails_without_overwriting(tmp_path, benchmark_script):
+    write_run(tmp_path)
+    report = tmp_path / "report.md"
+
+    completed = subprocess.run(
+        [sys.executable, benchmark_script["__file__"], str(tmp_path), "--output", str(report)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=30,
+    )
+
+    assert completed.returncode == 1
+    assert "Output path collision" in completed.stderr
+    assert not report.exists()
+
+
 def test_cli_missing_benchmark_dir_reports_on_stderr(tmp_path, benchmark_script):
     completed = run_cli(benchmark_script, tmp_path / "missing")
 
