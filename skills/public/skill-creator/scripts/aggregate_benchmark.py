@@ -476,6 +476,16 @@ def main():
     output_json = args.output or (args.benchmark_dir / "benchmark.json")
     output_md = output_json.with_suffix(".md")
 
+    # The Markdown report path is derived with the .md suffix, so an output
+    # path that already ends in .md would make the two writes collide.
+    if output_json.suffix.lower() == ".md" or output_json == output_md:
+        print(
+            f"Output path collision: --output {output_json} is also the Markdown report path; "
+            f"pass a JSON path as --output",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
     # Write benchmark.json
     with open(output_json, "w", encoding="utf-8") as f:
         json.dump(benchmark, f, indent=2)
