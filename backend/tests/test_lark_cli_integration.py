@@ -39,6 +39,20 @@ from deerflow.skills.storage import reset_skill_storage
 from deerflow.skills.storage.user_scoped_skill_storage import UserScopedSkillStorage
 from deerflow.skills.types import SkillCategory
 
+_WINDOWS_WHOAMI_SID = "S-1-5-21-111-222-333-1001"
+
+
+def _fake_whoami_result(cmd):
+    """``whoami /user /fo csv /nh`` output as lark_cli expects it on Windows."""
+    return subprocess.CompletedProcess(args=cmd, returncode=0, stdout=f'"DOMAIN\\alice","{_WINDOWS_WHOAMI_SID}"\n', stderr="")
+
+
+def _stub_windows_dacl_writes(monkeypatch) -> None:
+    """Skip the Win32 ACL calls that consume the placeholder SID from ``_fake_whoami_result``."""
+    if os.name == "nt":
+        monkeypatch.setattr(lark_cli, "_set_windows_private_inheritable_directory_dacl", lambda path, owner_sid: None)
+        monkeypatch.setattr(lark_cli, "_set_windows_security_info_handle", lambda handle, owner_sid, *, inheritable_full=False: None)
+
 
 def _skill_content(name: str) -> str:
     return f"---\nname: {name}\ndescription: {name} integration skill\n---\n\n# {name}\n"
@@ -1767,6 +1781,7 @@ def test_install_managed_gateway_lark_cli_uses_deerflow_prefix(monkeypatch, tmp_
 def test_install_lark_integration_installs_managed_gateway_cli_before_skill_pack(monkeypatch, tmp_path):
     reset_skill_storage()
     _patch_paths(monkeypatch, tmp_path / "home")
+    _stub_windows_dacl_writes(monkeypatch)
     skills_root = tmp_path / "skills"
     (skills_root / "public").mkdir(parents=True)
     (skills_root / "custom").mkdir()
@@ -1778,6 +1793,8 @@ def test_install_lark_integration_installs_managed_gateway_cli_before_skill_pack
     monkeypatch.setenv("LARK_APP_SECRET", "test-only")
 
     def list_skills(cmd, **kwargs):
+        if cmd and cmd[0] == "whoami":
+            return _fake_whoami_result(cmd)
         assert kwargs["env"]["LARKSUITE_CLI_CONFIG_DIR"] != "private"
         assert "LARK_APP_SECRET" not in kwargs["env"]
         assert cmd == ["/managed/bin/lark-cli", "skills", "list"]
@@ -1807,6 +1824,7 @@ def test_install_lark_integration_installs_managed_gateway_cli_before_skill_pack
 @pytest.mark.parametrize("failure", ["archive", "runtime", "runtime-switch", "publish", "first-publish", "npm", "none"])
 def test_lark_upgrade_keeps_matching_components_on_failure(monkeypatch, tmp_path, failure):
     _patch_paths(monkeypatch, tmp_path / "home")
+    _stub_windows_dacl_writes(monkeypatch)
     config = _config(tmp_path / "skills")
     config.sandbox = SimpleNamespace(use="deerflow.community.aio_sandbox:AioSandboxProvider")
     gateway = lark_cli.lark_cli_managed_gateway_dir() / "node_modules" / ".bin" / "lark-cli"
@@ -1815,6 +1833,8 @@ def test_lark_upgrade_keeps_matching_components_on_failure(monkeypatch, tmp_path
     target = "1.0.65"
 
     def run(args, **kwargs):
+        if args and args[0] == "whoami":
+            return _fake_whoami_result(args)
         if args[0] == "npm":
             binary = Path(args[args.index("--prefix") + 1]) / "node_modules" / ".bin" / "lark-cli"
             binary.parent.mkdir(parents=True, exist_ok=True)
